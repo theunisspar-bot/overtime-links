@@ -319,6 +319,10 @@ body.asking{overflow:hidden}
     <div class="row" style="margin-bottom:14px">
       <button class="btn btn-go" id="stmtScan">Scan my card</button>
       <button class="btn" id="stmtPick">Pick a name</button>
+      <label class="field" style="margin:0"><span>Period</span>
+        <select id="stmtPer"></select>
+      </label>
+      <button class="btn btn-quiet" id="stmtCsv" disabled>Download</button>
     </div>
     <div id="stmtFind" style="display:none;margin-top:12px">
   <input type="text" id="stmtQ" placeholder="Type a name or employee code" autocomplete="off" style="width:100%;max-width:340px">
@@ -1260,44 +1264,134 @@ async function reopenVehicle(i){
 
 /* ---------- statement ---------- */
 /* Read from the sheet, so it shows what payroll will actually deduct. */
-async function statement(code){
+/* The periods a statement can be shown for: this one and the eleven before it. */
+function periodList(){
+  const out=[]; let p=payPeriodOf(TONIGHT.date).split("-").map(Number);
+  let y=p[0], m=p[1];
+  for(let i=0;i<12;i++){
+    out.push(String(y)+"-"+String(m).padStart(2,"0"));
+    m-=1; if(m<1){ m=12; y-=1; }
+  }
+  return out;
+}
+/* A period is named for the month it is paid in; it opens on the 15th of the
+   month before (the 20th at the Car Wash) and closes the day before the next. */
+function periodEndIso(per){
+  const p=per.split("-").map(Number);
+  const d=new Date(p[0], p[1]-1, (STORE==="CW"?20:15)-1);
+  return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
+}
+function periodLabel(per){
+  const MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const p=per.split("-").map(Number);
+  const dm=iso=>iso.slice(8)+"/"+iso.slice(5,7);
+  return MON[p[1]-1]+" "+p[0]+"  ("+dm(periodStartIso(per,STORE))+" – "+dm(periodEndIso(per))+")";
+}
+
+/* What was last looked up, so the Download button and the period picker
+   have something to work from. */
+let STMT={code:null, per:null, rows:[], name:"", dept:""};
+
+/* Read from the sheet, so it shows what payroll will actually deduct. */
+async function statement(code, per){
   const p=byCode[code]; if(!p){ flash("Card not recognised",true); return; }
+  per = per || $("#stmtPer").value || payPeriodOf(TONIGHT.date);
+  $("#stmtPer").value=per;
+  $("#stmtCsv").disabled=true;
   const out=$("#stmtOut");
-  out.innerHTML='<div style="border-top:1px solid var(--line);padding-top:14px;color:var(--dim)">Looking up '+esc(p.name)+'\u2026</div>';
+  out.innerHTML='<div style="border-top:1px solid var(--line);padding-top:14px;color:var(--dim)">Looking up '+esc(p.name)+'…</div>';
   let trips=[];
   try{
-    const today=TONIGHT.date;
-    const per=payPeriodOf(today);
-    const pp=per.split("-").map(Number);
-    const st=new Date(pp[0], pp[1]-2, STORE==="CW" ? 20 : 15);   // the day this period opened
-    const from=st.getFullYear()+"-"+("0"+(st.getMonth()+1)).slice(-2)+"-"+("0"+st.getDate()).slice(-2);
+    const from=periodStartIso(per, STORE), to=periodEndIso(per);
     const cb="__txTrips"+Date.now();
     const d=await _jsonp(apiUrl()+"?api=trips&store="+encodeURIComponent(STORE)
-      +"&from="+from+"&to="+today+"&callback="+cb, cb, 20000);
-    const nights={};
+      +"&from="+from+"&to="+to+"&callback="+cb, cb, 20000);
+    /* One person, one date, one run - the same way payroll counts it, so
+       somebody who rides in and home again on one day is charged twice. */
+    const seen={};
     (d.rows||[]).forEach(r=>{
       if(String(r["Employee Code"])!==code) return;
       if(String(r["Pay Period"])!==per) return;
-      nights[String(r["Date"])]=String(r["Direction"]||"");
+      const dt=String(r["Date"]||"").slice(0,10); if(!dt) return;
+      const at=String(r["Boarded At"]||"");
+      const hr=parseInt(at.slice(0,2),10);
+      const leg=(hr>=3&&hr<12)?"am":"pm";
+      const k=dt+"|"+leg;
+      if(seen[k]) return;
+      seen[k]={date:dt, leg:leg, at:at, dir:String(r["Direction"]||"")};
     });
-    trips=Object.keys(nights).sort().map(dt=>({date:dt, dir:nights[dt]}));
+    trips=Object.keys(seen).sort().map(k=>seen[k]);
   }catch(e){
     out.innerHTML='<div style="border-top:1px solid var(--line);padding-top:14px;color:var(--hot)">Could not reach the office system, so this statement cannot be shown.</div>';
     return;
   }
+  STMT={code:code, per:per, rows:trips, name:p.name, dept:p.dept};
+  $("#stmtCsv").disabled = !trips.length;
   const tot=trips.length*FARE;
+  const DAYN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
   out.innerHTML=
     '<div style="border-top:1px solid var(--line);padding-top:14px">'
-    +'<b style="font-size:17px">'+esc(p.name)+'</b> <span style="color:var(--dim)">'+esc(p.code)+' \u00b7 '+esc(p.dept)+'</span>'
+    +'<b style="font-size:17px">'+esc(p.name)+'</b> <span style="color:var(--dim)">'+esc(p.code)+' · '+esc(p.dept)+'</span>'
     +'<div class="tot num" style="margin:10px 0 2px">'+R(tot)+'</div>'
-    +'<div style="color:var(--dim);font-size:13px;margin-bottom:14px">'+trips.length+' night'+(trips.length===1?"":"s")+' on the staff transport this period, at '+R(FARE)+' a night</div>'
+    +'<div style="color:var(--dim);font-size:13px;margin-bottom:14px">'+trips.length+' trip'+(trips.length===1?"":"s")+' in '+esc(periodLabel(per))+', at '+R(FARE)+' a trip</div>'
     +'<div class="trips">'+ (trips.length? trips.slice().reverse().map(t=>{
-        const DAYN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]; const dd=new Date(t.date+"T00:00:00");
-        return '<div><span>'+DAYN[(dd.getDay()+6)%7]+' '+t.date.slice(8)+"/"+t.date.slice(5,7)+' <span style="color:var(--dim)">'+esc(t.dir)+'</span></span><span class="num">'+R(FARE)+'</span></div>';
+        const dd=new Date(t.date+"T00:00:00");
+        return '<div><span>'+DAYN[(dd.getDay()+6)%7]+' '+t.date.slice(8)+"/"+t.date.slice(5,7)
+          +' <span style="color:var(--dim)">'+(t.leg==="am"?"morning":"night")+(t.dir?" · "+esc(t.dir):"")+'</span></span>'
+          +'<span class="num">'+R(FARE)+'</span></div>';
       }).join("")
-      : '<div style="color:var(--dim)">No trips recorded this period.</div>')+'</div>'
+      : '<div style="color:var(--dim)">No trips recorded in this period.</div>')+'</div>'
     +'<p class="note">Anything here that looks wrong goes to the HR office within seven days, before the deduction runs.</p></div>';
 }
+
+/* The same statement as a file, for the staff member or the query file. */
+function stmtCsv(){
+  if(!STMT.rows.length){ flash("Nothing to download yet",true); return; }
+  const q=s=>'"'+String(s==null?"":s).replace(/"/g,'""')+'"';
+  const DAYN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const L=[];
+  L.push([ "Staff transport statement" ].map(q).join(","));
+  L.push([ "Employee", STMT.name ].map(q).join(","));
+  L.push([ "Employee code", STMT.code ].map(q).join(","));
+  L.push([ "Department", STMT.dept ].map(q).join(","));
+  L.push([ "Store", STORE ].map(q).join(","));
+  L.push([ "Period", periodLabel(STMT.per) ].map(q).join(","));
+  L.push([ "Trips charged", STMT.rows.length ].map(q).join(","));
+  L.push([ "Rate a trip", FARE ].map(q).join(","));
+  L.push([ "Total", STMT.rows.length*FARE ].map(q).join(","));
+  L.push("");
+  L.push([ "#","Date","Day","Run","Time boarded","Route","Charged" ].map(q).join(","));
+  STMT.rows.forEach((t,i)=>{
+    const dd=new Date(t.date+"T00:00:00");
+    L.push([ i+1,
+             t.date.slice(8)+"/"+t.date.slice(5,7)+"/"+t.date.slice(0,4),
+             DAYN[(dd.getDay()+6)%7],
+             t.leg==="am"?"Morning":"Night",
+             t.at, t.dir, FARE ].map(q).join(","));
+  });
+  L.push("");
+  L.push([ "Every trip above was recorded when the card was scanned at the taxi." ].map(q).join(","));
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob(["﻿"+L.join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  a.download="Staff_transport_"+STMT.code+"_"+STMT.per+".csv";
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},400);
+  flash("Statement downloaded");
+}
+
+/* Fill the period picker once, newest first. */
+(function(){
+  const sel=$("#stmtPer"); if(!sel) return;
+  periodList().forEach(pp=>{
+    const o=document.createElement("option");
+    o.value=pp; o.textContent=periodLabel(pp);
+    sel.appendChild(o);
+  });
+})();
+if($("#stmtPer")) $("#stmtPer").addEventListener("change",()=>{
+  if(STMT.code) statement(STMT.code, $("#stmtPer").value);
+});
+if($("#stmtCsv")) $("#stmtCsv").addEventListener("click",stmtCsv);
 $("#stmtScan").addEventListener("click",()=>openScanner(statement));
 $("#stmtPick").addEventListener("click",()=>{
   const box=$("#stmtFind");
