@@ -129,7 +129,12 @@ var KEY=(Q.get("k")||"").trim();
 var API=(Q.get("api")||"").trim();
 var PARTY=(Q.get("party")||"").trim();
 var VIEW=(Q.get("view")||"").trim();
-var ALLOW=5, STORE="", NAMES={}, SERVER={}, LOCAL={}, SESSION=[], QUEUE=[], VOIDS=[];
+/* The same cards, the same machinery, a separate tally: the buffet must
+   never eat into anybody's drinks. One plate a head, so no running count
+   to show - just served, or already had it. */
+var ITEM=((Q.get("item")||"drink").trim().toLowerCase()==="food")?"food":"drink";
+var FOOD=(ITEM==="food");
+var ALLOW=FOOD?1:5, STORE="", NAMES={}, SERVER={}, LOCAL={}, SESSION=[], QUEUE=[], VOIDS=[];
 var DEV=localStorage.getItem("bar_dev")||("d"+Math.random().toString(36).slice(2,8));
 localStorage.setItem("bar_dev",DEV);
 
@@ -140,7 +145,7 @@ if(!KEY||!API){
   document.body.innerHTML='<div id="gate">This link is not complete. Use the bar link from the transport links page.</div>';
   return;
 }
-var LS="bar_"+PARTY;
+var LS="bar_"+ITEM+"_"+PARTY;
 
 function jsonp(url,timeout){
   return new Promise(function(res,rej){
@@ -163,7 +168,7 @@ async function sync(full){
   syncing=true;
   var sendS=QUEUE.slice(0,40), sendV=VOIDS.slice(0,40);
   try{
-    var u=API+"?api=bar&k="+encodeURIComponent(KEY)+"&party="+PARTY+"&device="+DEV
+    var u=API+"?api=bar&k="+encodeURIComponent(KEY)+"&party="+PARTY+"&item="+ITEM+"&device="+DEV
       +(full?"&full=1":"")
       +(sendS.length?"&scans="+encodeURIComponent(sendS.map(function(x){return x.id+":"+x.code+":"+x.n}).join(",")):"")
       +(sendV.length?"&voids="+encodeURIComponent(sendV.join(",")):"");
@@ -193,7 +198,7 @@ function load(){
     var d=JSON.parse(localStorage.getItem(LS)||"{}");
     NAMES=d.names||{}; SERVER=d.server||{}; LOCAL=d.local||{};
     QUEUE=d.queue||[]; VOIDS=d.voids||[]; SESSION=d.session||[];
-    ALLOW=d.allow||5; STORE=d.store||"";
+    ALLOW=d.allow||(FOOD?1:5); STORE=d.store||"";
   }catch(e){}
 }
 function usedBy(code){ return (SERVER[code]||0)+(LOCAL[code]||0); }
@@ -250,7 +255,11 @@ function pour(raw){
   if(!name){ show("no","Not on the list","Ticket "+code,"?","check with HR"); return; }
 
   var had=usedBy(code);
-  if(had>=ALLOW){ show("no",name,"Already had all "+ALLOW,"0/"+ALLOW,"none left"); return; }
+  if(had>=ALLOW){
+    if(FOOD) show("no",name,"Already had a plate","\u2715","no second plate");
+    else show("no",name,"Already had all "+ALLOW,"0/"+ALLOW,"none left");
+    return;
+  }
 
   var n=had+1, left=ALLOW-n;
   LOCAL[code]=(LOCAL[code]||0)+1;
@@ -259,7 +268,10 @@ function pour(raw){
   QUEUE.push(scan); SESSION.push(scan);
   save(); pend();
   $("#undo").disabled=false;
-  show(tone(left), name, "Drink "+n+" of "+ALLOW, left+"/"+ALLOW, left===1?"one left":(left===0?"that was the last":"left"), true);
+  /* One plate a head, so a count would only ever read 0/1. A tick says
+     the one thing the server at the buffet needs: dish up. */
+  if(FOOD) show("go", name, "Buffet", "\u2713", "dish up", true);
+  else show(tone(left), name, "Drink "+n+" of "+ALLOW, left+"/"+ALLOW, left===1?"one left":(left===0?"that was the last":"left"), true);
   if(QUEUE.length>=3) sync(false);
 }
 
@@ -273,7 +285,8 @@ $("#undo").addEventListener("click",function(){
   save(); pend();
   $("#undo").disabled=!SESSION.length;
   var back=ALLOW-usedBy(s.code);
-  show(tone(back), s.name, "Put back", back+"/"+ALLOW, "left", true);
+  if(FOOD) show("go", s.name, "Put back", "\u21BA", "can eat again", true);
+  else show(tone(back), s.name, "Put back", back+"/"+ALLOW, "left", true);
   lastCode="";
 });
 $("#again").addEventListener("click",function(){ hideResult(); startCam(); });
@@ -344,7 +357,10 @@ function drawTotals(){
 }
 
 load();
-$("#hdr").textContent = VIEW==="totals" ? "Bar totals" : "Staff party bar";
+$("#hdr").textContent = VIEW==="totals"
+  ? (FOOD?"Buffet totals":"Bar totals")
+  : (FOOD?"Staff party buffet":"Staff party bar");
+document.title = FOOD ? "Staff party buffet" : "Staff party bar";
 pend();
 if(VIEW==="totals"){
   $("#camwrap").hidden=true; document.querySelector("footer").hidden=true;
