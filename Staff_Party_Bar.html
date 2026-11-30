@@ -37,9 +37,9 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 #result.show{display:flex}
 #result .nm{font-size:30px;font-weight:800;line-height:1.15;margin-bottom:6px;word-break:break-word}
 #result .sub{font-size:16px;opacity:.85;margin-bottom:22px}
-#result .big{font-size:clamp(64px,22vw,150px);font-weight:900;line-height:.95;letter-spacing:-.03em}
+#result .big{font-size:clamp(58px,19vw,132px);font-weight:900;line-height:.95;letter-spacing:-.03em;white-space:nowrap}
 #result .cap{font-size:20px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;margin-top:8px}
-#result .tap{position:absolute;bottom:26px;font-size:14px;opacity:.8}
+#result .tap{position:absolute;bottom:34px;font-size:17px;font-weight:800;letter-spacing:.04em;padding:11px 22px;border-radius:999px;background:rgba(0,0,0,.17);opacity:.95}
 .go{background:var(--go);color:#04140B}
 .last{background:var(--last);color:#2A1500}
 .no{background:var(--no);color:#2A0705}
@@ -89,7 +89,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
   <div class="sub" id="rSub"></div>
   <div class="big" id="rBig"></div>
   <div class="cap" id="rCap"></div>
-  <div class="tap">tap to carry on</div>
+  <div class="tap">Tap anywhere for the next person</div>
 </div>
 
 <div id="totals" hidden></div>
@@ -218,7 +218,10 @@ function show(kind,name,sub,big,cap){
   $("#rBig").textContent=big; $("#rCap").textContent=cap||"";
   beep(kind!=="no");
   clearTimeout(hideT);
-  hideT=setTimeout(hideResult, kind==="no"?3200:2000);
+  /* The answer stays up until the barman clears it. They need time to read
+     the name out and hand the drink over. The long timer is only so a phone
+     put down mid-serve finds its way back to the camera. */
+  hideT=setTimeout(hideResult, 90000);
 }
 window.hideResult=function(){ clearTimeout(hideT); $("#result").className=""; lastAt=Date.now(); };
 
@@ -231,14 +234,14 @@ function pour(raw){
   /* The same ticket read again straight away is the camera still looking at
      it, not a second drink. The clock restarts when the answer is cleared,
      so a barman pouring two for one person just presents the card again. */
-  if(code===lastCode && now-lastAt<1500) return;
+  if(code===lastCode && now-lastAt<800) return;
   lastCode=code; lastAt=now;
 
   var name=NAMES[code];
   if(!name){ show("no","Not on the list","Ticket "+code,"?","check with HR"); return; }
 
   var had=usedBy(code);
-  if(had>=ALLOW){ show("no",name,"Already had "+had,"0","none left"); return; }
+  if(had>=ALLOW){ show("no",name,"Already had all "+ALLOW,"0/"+ALLOW,"none left"); return; }
 
   var n=had+1, left=ALLOW-n;
   LOCAL[code]=(LOCAL[code]||0)+1;
@@ -247,7 +250,7 @@ function pour(raw){
   QUEUE.push(scan); SESSION.push(scan);
   save(); pend();
   $("#undo").disabled=false;
-  show(left===0?"last":"go", name, "Drink "+n+" of "+ALLOW, String(left), left===1?"one left":(left===0?"that was the last":"left"));
+  show(left===0?"last":"go", name, "Drink "+n+" of "+ALLOW, left+"/"+ALLOW, left===1?"one left":(left===0?"that was the last":"left"));
   if(QUEUE.length>=3) sync(false);
 }
 
@@ -260,7 +263,7 @@ $("#undo").addEventListener("click",function(){
   else { VOIDS.push(s.id); if(SERVER[s.code]) SERVER[s.code]-=1; }
   save(); pend();
   $("#undo").disabled=!SESSION.length;
-  show("last", s.name, "Put back", String(ALLOW-usedBy(s.code)), "left");
+  show("last", s.name, "Put back", (ALLOW-usedBy(s.code))+"/"+ALLOW, "left");
   lastCode="";
 });
 $("#again").addEventListener("click",function(){ hideResult(); startCam(); });
