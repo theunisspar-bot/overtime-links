@@ -35,11 +35,12 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 #result{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;
   align-items:center;justify-content:center;text-align:center;padding:24px}
 #result.show{display:flex}
-#result .nm{font-size:30px;font-weight:800;line-height:1.15;margin-bottom:6px;word-break:break-word}
-#result .sub{font-size:16px;opacity:.85;margin-bottom:22px}
-#result .big{font-size:clamp(58px,19vw,132px);font-weight:900;line-height:.95;letter-spacing:-.03em;white-space:nowrap}
-#result .cap{font-size:20px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;margin-top:8px}
-#result .tap{position:absolute;bottom:34px;font-size:17px;font-weight:800;letter-spacing:.04em;padding:11px 22px;border-radius:999px;background:rgba(0,0,0,.17);opacity:.95}
+#result .nm{font-size:clamp(38px,11vw,96px);font-weight:800;line-height:1.05;margin-bottom:8px;word-break:break-word}
+#result .sub{font-size:clamp(21px,6vw,46px);opacity:.85;margin-bottom:4px}
+/* The number is the whole point - let it run edge to edge. */
+#result .big{font-size:clamp(130px,52vw,440px);font-weight:900;line-height:.9;letter-spacing:-.05em;white-space:nowrap}
+#result .cap{font-size:clamp(24px,7vw,54px);font-weight:800;letter-spacing:.1em;text-transform:uppercase;margin-top:2px}
+#result .tap{position:absolute;bottom:34px;font-size:clamp(17px,4.2vw,26px);font-weight:800;letter-spacing:.04em;padding:12px 24px;border-radius:999px;background:rgba(0,0,0,.17);opacity:.95}
 .go{background:var(--go);color:#04140B}
 .last{background:var(--last);color:#2A1500}
 .no{background:var(--no);color:#2A0705}
@@ -211,12 +212,20 @@ function beep(ok){
   try{ navigator.vibrate && navigator.vibrate(ok?40:[70,60,70]); }catch(e){}
 }
 var hideT=null;
-function show(kind,name,sub,big,cap){
+
+/* Colour follows what is LEFT, not whether the pour worked:
+   2 or more green, 1 orange, none red. A barman glancing across
+   the bar reads the colour before they read the number. */
+function tone(left){ return left<=0 ? "no" : (left===1 ? "last" : "go"); }
+
+/* ok says whether the drink was actually poured, which the colour no
+   longer tells us - the fifth drink is a good scan on a red screen. */
+function show(kind,name,sub,big,cap,ok){
   var r=$("#result");
   r.className="show "+kind;
   $("#rName").textContent=name; $("#rSub").textContent=sub||"";
   $("#rBig").textContent=big; $("#rCap").textContent=cap||"";
-  beep(kind!=="no");
+  beep(ok===undefined ? kind!=="no" : !!ok);
   clearTimeout(hideT);
   /* The answer stays up until the barman clears it. They need time to read
      the name out and hand the drink over. The long timer is only so a phone
@@ -250,7 +259,7 @@ function pour(raw){
   QUEUE.push(scan); SESSION.push(scan);
   save(); pend();
   $("#undo").disabled=false;
-  show(left===0?"last":"go", name, "Drink "+n+" of "+ALLOW, left+"/"+ALLOW, left===1?"one left":(left===0?"that was the last":"left"));
+  show(tone(left), name, "Drink "+n+" of "+ALLOW, left+"/"+ALLOW, left===1?"one left":(left===0?"that was the last":"left"), true);
   if(QUEUE.length>=3) sync(false);
 }
 
@@ -263,7 +272,8 @@ $("#undo").addEventListener("click",function(){
   else { VOIDS.push(s.id); if(SERVER[s.code]) SERVER[s.code]-=1; }
   save(); pend();
   $("#undo").disabled=!SESSION.length;
-  show("last", s.name, "Put back", (ALLOW-usedBy(s.code))+"/"+ALLOW, "left");
+  var back=ALLOW-usedBy(s.code);
+  show(tone(back), s.name, "Put back", back+"/"+ALLOW, "left", true);
   lastCode="";
 });
 $("#again").addEventListener("click",function(){ hideResult(); startCam(); });
