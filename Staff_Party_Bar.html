@@ -224,7 +224,8 @@ window.hideResult=function(){ clearTimeout(hideT); $("#result").className=""; la
 
 var lastCode="", lastAt=0;
 function pour(raw){
-  var code=String(raw||"").trim().toUpperCase().replace(/\s+/g,"");
+  /* Cards encode STAFF:<code>, the same as the boarding board reads. */
+  var code=String(raw||"").trim().toUpperCase().replace(/\s+/g,"").replace(/^STAFF:/,"");
   if(!code) return;
   var now=Date.now();
   /* The same ticket read again straight away is the camera still looking at
