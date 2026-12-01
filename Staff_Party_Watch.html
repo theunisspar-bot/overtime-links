@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B1118">
+<title>Party watch</title>
+<style>
+:root{
+  --bg:#0B1118; --card:#141E29; --line:#22313F; --fg:#EAF2F8; --dim:#8BA3B8;
+  --go:#17B26A; --last:#F79009; --no:#E8453C; --accent:#F99E29; --blue:#2E90FA;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding:0 0 40px}
+
+header{display:flex;align-items:center;gap:10px;padding:12px 14px;
+  border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header b{font-size:15px;letter-spacing:.01em}
+.chip{margin-left:auto;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:800;
+  letter-spacing:.06em;background:#10321F;color:#4ADE80}
+.chip.off{background:#3A1D1B;color:#FCA5A5}
+
+.wrap{padding:14px}
+h2{margin:0;font-size:22px;font-weight:800}
+.lede{margin:4px 0 0;color:var(--dim);font-size:14px}
+
+.stats{display:flex;gap:10px;margin-top:14px}
+.stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 12px}
+.stat b{display:block;font-size:30px;font-weight:800;line-height:1}
+.stat span{display:block;margin-top:6px;font-size:12px;color:var(--dim);line-height:1.25}
+
+.tabs{display:flex;gap:8px;margin-top:16px}
+.tab{flex:1;text-align:center;padding:11px;border-radius:12px;border:1px solid var(--line);
+  background:var(--card);color:var(--dim);font-weight:700;font-size:14px}
+.tab.on{background:#1C2A38;color:var(--fg);border-color:#33465A}
+
+h3{margin:20px 0 8px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+
+.feed{display:flex;flex-direction:column;gap:8px}
+.ev{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--last);
+  border-radius:12px;padding:11px 13px;display:flex;gap:12px;align-items:baseline}
+.ev .t{font-variant-numeric:tabular-nums;font-weight:800;font-size:14px;min-width:52px;color:var(--accent)}
+.ev .m{flex:1;font-size:14px;line-height:1.35}
+.ev .m i{font-style:normal;color:var(--dim)}
+.ev.max{border-left-color:var(--no)}
+.ev.gone{border-left-color:#5B6B7C}
+.empty{color:var(--dim);font-size:14px;padding:14px 2px}
+
+table{width:100%;border-collapse:collapse;margin-top:4px}
+th{text-align:left;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);
+  padding:8px 6px;border-bottom:1px solid var(--line);font-weight:700}
+td{padding:9px 6px;border-bottom:1px solid #182430;font-size:15px}
+td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+td.n.full{color:var(--no)}
+
+.foot{margin-top:18px;color:var(--dim);font-size:12px;line-height:1.5}
+.err{background:#3A1D1B;color:#FCA5A5;border-radius:12px;padding:12px;margin-top:12px;font-size:14px}
+</style>
+</head>
+<body>
+
+<header>
+  <b id="hdr">Party watch</b>
+  <span class="chip" id="net">LIVE</span>
+</header>
+
+<div class="wrap">
+  <h2 id="store">&nbsp;</h2>
+  <p class="lede" id="lede">Connecting&hellip;</p>
+
+  <div class="stats">
+    <div class="stat"><b id="sPour">&mdash;</b><span>drinks poured</span></div>
+    <div class="stat"><b id="sPlate">&mdash;</b><span>plates dished</span></div>
+    <div class="stat"><b id="sMax">&mdash;</b><span>had all 5</span></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" id="tabFeed">What's happening</div>
+    <div class="tab" id="tabList">Who's had what</div>
+  </div>
+
+  <div id="paneFeed">
+    <h3>Undos and milestones</h3>
+    <div class="feed" id="feed"><p class="empty">Watching. Anything that gets put back shows up here with the time.</p></div>
+  </div>
+
+  <div id="paneList" hidden>
+    <h3>Drinks</h3>
+    <table><thead><tr><th>Name</th><th style="text-align:right">Had</th><th style="text-align:right">Left</th></tr></thead><tbody id="tbody"></tbody></table>
+  </div>
+
+  <div id="err"></div>
+  <p class="foot" id="foot"></p>
+</div>
+
+<script>
+/* ============================================================
+   Party watch — read only.
+   It never scans, never writes and never touches a tally. All it
+   does is ask the same endpoint the bar phones use, every few
+   seconds, and notice what changed since last time.
+
+   An undo has no record of its own yet, so this catches it the
+   only way a watcher can: somebody's count went DOWN between two
+   looks. The time shown is when this page saw it, not the exact
+   moment the barman tapped undo — within the poll interval.
+   ============================================================ */
+var Q    = new URLSearchParams(location.search);
+var API  = (Q.get("api")||"").trim();
+var KEY  = (Q.get("k")||"").trim();
+var PARTY= (Q.get("party")||"").trim();
+var EVERY= Math.max(5, Number(Q.get("every")||12)) * 1000;
+var ALLOW= 5;
+
+var $ = function(s){ return document.querySelector(s); };
+var LS = "watch_" + PARTY;
+
+var NAMES = {};
+var LAST  = { drink:null, food:null };   // previous counts, for diffing
+var EVENTS= [];
+var STORE = "";
+var POURED= 0, PLATES = 0;
+var started = false;
+
+/* bring back what we saw before, so a locked phone does not lose the log */
+try {
+  var keep = JSON.parse(localStorage.getItem(LS) || "{}");
+  if (keep.events) EVENTS = keep.events;
+  if (keep.last)   LAST   = keep.last;
+  if (keep.names)  NAMES  = keep.names;
+} catch (e) {}
+
+function save(){
+  try { localStorage.setItem(LS, JSON.stringify({ events:EVENTS.slice(0,200), last:LAST, names:NAMES })); } catch(e){}
+}
+
+function clock(d){
+  d = d || new Date();
+  return ("0"+d.getHours()).slice(-2) + ":" + ("0"+d.getMinutes()).slice(-2);
+}
+
+/* ---- JSONP, same as the bar page: no CORS to fight ---- */
+function ask(item, full){
+  return new Promise(function(resolve){
+    if(!API || !KEY){ resolve({ ok:false, error:"link" }); return; }
+    var cb = "w"+Math.random().toString(36).slice(2,9);
+    var done = false;
+    var u = API + "?api=bar&k=" + encodeURIComponent(KEY)
+          + (PARTY ? "&party="+encodeURIComponent(PARTY) : "")
+          + "&item=" + item
+          + (full ? "&full=1" : "")
+          + "&callback=" + cb + "&_=" + Date.now();
+    var s = document.createElement("script");
+    window[cb] = function(d){ done = true; cleanup(); resolve(d||{ok:false}); };
+    function cleanup(){ try{ delete window[cb]; }catch(e){ window[cb]=undefined; }
+                        if(s.parentNode) s.parentNode.removeChild(s); }
+    s.onerror = function(){ if(!done){ cleanup(); resolve({ ok:false, error:"net" }); } };
+    s.src = u;
+    document.head.appendChild(s);
+    setTimeout(function(){ if(!done){ cleanup(); resolve({ ok:false, error:"slow" }); } }, 12000);
+  });
+}
+
+function nameOf(code){ return NAMES[code] || code; }
+
+function note(kind, time, html){
+  EVENTS.unshift({ kind:kind, t:time, h:html });
+  if (EVENTS.length > 200) EVENTS.length = 200;
+}
+
+/* the heart of it: what moved since last look */
+function diff(item, now, away){
+  var prev = LAST[item];
+  if (!prev) return;                       // first look is only a baseline
+  var t = clock();
+  Object.keys(prev).forEach(function(code){
+    var was = prev[code] || 0, is = now[code] || 0;
+    if (is < was) {
+      note("undo", t,
+        "<b>" + nameOf(code) + "</b> &mdash; " + (item === "food" ? "plate" : "drink") +
+        " put back <i>(" + was + " &rarr; " + is + ")</i>" + (away ? " <i>&middot; while you were away</i>" : ""));
+    }
+  });
+  if (item === "drink") {
+    Object.keys(now).forEach(function(code){
+      var was = prev[code] || 0, is = now[code] || 0;
+      if (is >= ALLOW && was < ALLOW) {
+        note("max", t, "<b>" + nameOf(code) + "</b> &mdash; has had all " + ALLOW);
+      }
+    });
+  }
+}
+
+function paint(){
+  $("#sPour").textContent  = POURED;
+  $("#sPlate").textContent = PLATES;
+  var maxed = 0, used = LAST.drink || {};
+  Object.keys(used).forEach(function(c){ if (used[c] >= ALLOW) maxed++; });
+  $("#sMax").textContent = maxed;
+
+  var f = $("#feed");
+  if (!EVENTS.length) {
+    f.innerHTML = '<p class="empty">Nothing put back yet. Undos and anyone reaching five will appear here with the time.</p>';
+  } else {
+    f.innerHTML = EVENTS.map(function(e){
+      return '<div class="ev ' + (e.kind === "max" ? "max" : "") + '">' +
+             '<span class="t">' + e.t + '</span><span class="m">' + e.h + '</span></div>';
+    }).join("");
+  }
+
+  var rows = Object.keys(used).sort(function(a,b){
+    return used[b]-used[a] || nameOf(a).localeCompare(nameOf(b));
+  });
+  $("#tbody").innerHTML = rows.length ? rows.map(function(c){
+    var u = used[c], l = ALLOW - u;
+    return "<tr><td>" + nameOf(c).replace(/</g,"&lt;") + "</td>" +
+           '<td class="n' + (l<=0?" full":"") + '">' + u + "</td>" +
+           '<td class="n">' + (l>0?l:"—") + "</td></tr>";
+  }).join("") : '<tr><td colspan="3" style="color:var(--dim)">Nothing poured yet.</td></tr>';
+}
+
+async function tick(first){
+  var d = await ask("drink", first);
+  if (!d || !d.ok) {
+    $("#net").textContent = "NO SIGNAL"; $("#net").className = "chip off";
+    if (d && d.error === "link") $("#err").innerHTML =
+      '<div class="err">This link is not complete &mdash; it needs the key and the api on the end.</div>';
+    return;
+  }
+  $("#net").textContent = "LIVE"; $("#net").className = "chip";
+  $("#err").innerHTML = "";
+
+  if (d.staff) { NAMES = {}; d.staff.forEach(function(s){ NAMES[s[0]] = s[1]; }); }
+  if (d.allowance) ALLOW = d.allowance;
+  STORE = d.store || STORE;
+
+  var f = await ask("food", false);
+  var nowD = d.used || {}, nowF = (f && f.ok) ? (f.used||{}) : (LAST.food || {});
+
+  diff("drink", nowD, first && !!LAST.drink);
+  diff("food",  nowF, first && !!LAST.food);
+
+  LAST.drink = nowD; LAST.food = nowF;
+  POURED = Object.keys(nowD).reduce(function(a,c){ return a + nowD[c]; }, 0);
+  PLATES = Object.keys(nowF).reduce(function(a,c){ return a + nowF[c]; }, 0);
+
+  var SHOP = { ZSS:"Zevenwacht SUPERSPAR", KSS:"Kuilsriver SUPERSPAR", LKS:"Langverwacht KWIKSPAR" };
+  $("#store").textContent = SHOP[STORE] || STORE || "Staff party";
+  $("#lede").textContent  = (d.party || PARTY).split("-").reverse().join("/") +
+                            "  ·  checked " + clock();
+  $("#foot").textContent  = "Read only — this page cannot scan, change a count or undo anything. " +
+                            "Times are when the watch saw the change, within " + Math.round(EVERY/1000) + " seconds.";
+  paint(); save();
+}
+
+$("#tabFeed").onclick = function(){
+  $("#tabFeed").classList.add("on"); $("#tabList").classList.remove("on");
+  $("#paneFeed").hidden = false; $("#paneList").hidden = true;
+};
+$("#tabList").onclick = function(){
+  $("#tabList").classList.add("on"); $("#tabFeed").classList.remove("on");
+  $("#paneList").hidden = false; $("#paneFeed").hidden = true;
+};
+
+paint();
+tick(true);
+setInterval(function(){ tick(false); }, EVERY);
+document.addEventListener("visibilitychange", function(){ if(!document.hidden) tick(false); });
+window.addEventListener("online", function(){ tick(false); });
+</script>
+</body>
+</html>
