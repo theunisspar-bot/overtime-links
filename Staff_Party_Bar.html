@@ -44,6 +44,11 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .go{background:var(--go);color:#04140B}
 .last{background:var(--last);color:#2A1500}
 .no{background:var(--no);color:#2A0705}
+/* A card we have not heard of: neutral while the office is asked.
+   No big glyph here - there is no number to report yet, and anything
+   set at the counting size swamps the screen. */
+.wait{background:#1E2A38;color:#DCE8F5}
+#result.wait .big{display:none}
 
 footer{flex:none;display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:var(--card)}
@@ -70,6 +75,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
 <header>
   <b id="hdr">Staff party bar</b>
   <span class="sp"></span>
+  <span class="chip" id="dev"></span>
   <span class="chip" id="pend">0 waiting</span>
   <span class="chip" id="net">connecting</span>
 </header>
@@ -230,7 +236,8 @@ function show(kind,name,sub,big,cap,ok){
   r.className="show "+kind;
   $("#rName").textContent=name; $("#rSub").textContent=sub||"";
   $("#rBig").textContent=big; $("#rCap").textContent=cap||"";
-  beep(ok===undefined ? kind!=="no" : !!ok);
+  /* "wait" is the page thinking, not an answer, so it stays silent. */
+  if(kind!=="wait") beep(ok===undefined ? kind!=="no" : !!ok);
   clearTimeout(hideT);
   /* The answer stays up until the barman clears it. They need time to read
      the name out and hand the drink over. The long timer is only so a phone
@@ -240,6 +247,34 @@ function show(kind,name,sub,big,cap,ok){
 window.hideResult=function(){ clearTimeout(hideT); $("#result").className=""; lastAt=Date.now(); };
 
 var lastCode="", lastAt=0;
+
+/* ---------- a card nobody here has heard of ----------
+   The staff list is pulled when the page opens, so anyone added to the
+   party after that is a stranger to a phone that has been running all
+   evening. Rather than send the barman off to reload, ask the office
+   once and try the card again. The 20 seconds is so a genuinely unknown
+   card - a visitor, a customer's loyalty card - cannot have every scan
+   drag the whole list down the line. */
+var refetching=false, refetchedAt=0;
+async function pullNow(){
+  for(var i=0;i<20 && syncing;i++) await new Promise(function(r){ setTimeout(r,150); });
+  await sync(true);
+}
+function stranger(code){ show("no","Not on the list","Ticket "+code,"?","check with HR"); }
+function unknown(code){
+  if(refetching || Date.now()-refetchedAt < 20000){ stranger(code); return; }
+  refetching=true;
+  show("wait","Checking the list","Ticket "+code,"","one moment");
+  pullNow().then(function(){
+    refetching=false; refetchedAt=Date.now();
+    if(NAMES[code]){
+      lastCode=""; lastAt=0;          /* let the same card be read again */
+      pour("STAFF:"+code);
+    }else{
+      stranger(code);
+    }
+  }, function(){ refetching=false; refetchedAt=Date.now(); stranger(code); });
+}
 function pour(raw){
   /* Cards encode STAFF:<code>, the same as the boarding board reads. */
   var code=String(raw||"").trim().toUpperCase().replace(/\s+/g,"").replace(/^STAFF:/,"");
@@ -252,7 +287,7 @@ function pour(raw){
   lastCode=code; lastAt=now;
 
   var name=NAMES[code];
-  if(!name){ show("no","Not on the list","Ticket "+code,"?","check with HR"); return; }
+  if(!name){ unknown(code); return; }
 
   var had=usedBy(code);
   if(had>=ALLOW){
@@ -362,6 +397,9 @@ $("#hdr").textContent = VIEW==="totals"
   ? (FOOD?"Buffet totals":"Bar totals")
   : (FOOD?"Staff party buffet":"Staff party bar");
 document.title = FOOD ? "Staff party buffet" : "Staff party bar";
+/* Each phone wears its own short id, so an undo in the sheet can be put
+   against a handset, and a handset against whoever had it on shift. */
+$("#dev").textContent = DEV;
 pend();
 if(VIEW==="totals"){
   $("#camwrap").hidden=true; document.querySelector("footer").hidden=true;
