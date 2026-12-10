@@ -49,6 +49,17 @@ video{width:100%;height:100%;object-fit:cover;display:block}
    set at the counting size swamps the screen. */
 .wait{background:#1E2A38;color:#DCE8F5}
 #result.wait .big{display:none}
+/* Someone we served a moment ago. Not a yes and not a no, so it looks
+   like neither: amber, no count, and a button that has to be pressed. */
+.ask{background:#F0A202;color:#2A1500}
+#result.ask .big{display:none}
+/* flex:none or the empty space above pulls it to the full height of the
+   panel; the font must be set in parts, as the shorthand drops on inherit. */
+#rYes{flex:none;margin:30px 0 8px;padding:24px 28px;border:0;border-radius:18px;
+  background:#2A1500;color:#FFE9C4;font-family:inherit;font-weight:800;
+  font-size:clamp(26px,7.5vw,44px);line-height:1.15;letter-spacing:-.01em;
+  width:86%;max-width:620px}
+#rYes:active{background:#140A00}
 
 footer{flex:none;display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:var(--card)}
@@ -96,6 +107,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
   <div class="sub" id="rSub"></div>
   <div class="big" id="rBig"></div>
   <div class="cap" id="rCap"></div>
+  <button id="rYes" hidden></button>
   <div class="tap">Tap anywhere for the next person</div>
 </div>
 
@@ -236,6 +248,9 @@ function show(kind,name,sub,big,cap,ok){
   r.className="show "+kind;
   $("#rName").textContent=name; $("#rSub").textContent=sub||"";
   $("#rBig").textContent=big; $("#rCap").textContent=cap||"";
+  /* Every screen starts with no button and nothing waiting on an answer;
+     the one screen that needs them puts them back straight after. */
+  $("#rYes").hidden=true; pendingRepeat=null;
   /* "wait" is the page thinking, not an answer, so it stays silent. */
   if(kind!=="wait") beep(ok===undefined ? kind!=="no" : !!ok);
   clearTimeout(hideT);
@@ -244,7 +259,8 @@ function show(kind,name,sub,big,cap,ok){
      put down mid-serve finds its way back to the camera. */
   hideT=setTimeout(hideResult, 90000);
 }
-window.hideResult=function(){ clearTimeout(hideT); $("#result").className=""; lastAt=Date.now(); };
+window.hideResult=function(){ clearTimeout(hideT); $("#result").className=""; lastAt=Date.now();
+  $("#rYes").hidden=true; pendingRepeat=null; };
 
 var lastCode="", lastAt=0;
 
@@ -296,8 +312,43 @@ function pour(raw){
     return;
   }
 
+  /* Served in the last minute? A second drink and a slip of the thumb look
+     the same on the clock - at Langverwacht every accidental repeat was
+     between three and fifteen seconds, which is also how long a real second
+     drink takes. So the phone stops guessing and asks the barman. */
+  if(servedAt[code] && now-servedAt[code]<REPEAT_WINDOW){ askAgain(code,name,ALLOW-had); return; }
+
+  serve(code,name,had);
+}
+
+/* ---------- the same person, again ---------- */
+var REPEAT_WINDOW=45000;
+var servedAt={}, pendingRepeat=null;
+
+function askAgain(code,name,left){
+  show("ask", name, "Served a moment ago", "",
+       left+(left===1?" drink":" drinks")+" still left", false);
+  pendingRepeat=code;
+  var b=$("#rYes");
+  b.textContent = FOOD ? "Yes, another plate" : "Yes, pour another";
+  b.hidden=false;
+}
+
+$("#rYes").addEventListener("click",function(ev){
+  /* The panel itself clears on a tap, so this press must not reach it. */
+  ev.stopPropagation();
+  var code=pendingRepeat;
+  if(!code) return;
+  var had=usedBy(code);
+  if(had>=ALLOW){ show("no",NAMES[code]||code,"Already had all "+ALLOW,"0/"+ALLOW,"none left"); return; }
+  serve(code,NAMES[code]||code,had);
+});
+
+function serve(code,name,had){
+  var now=Date.now();
   var n=had+1, left=ALLOW-n;
   LOCAL[code]=(LOCAL[code]||0)+1;
+  servedAt[code]=now;
   var id=DEV+"-"+now.toString(36)+"-"+Math.random().toString(36).slice(2,5);
   var scan={id:id,code:code,n:n,name:name};
   QUEUE.push(scan); SESSION.push(scan);
@@ -323,6 +374,9 @@ $("#undo").addEventListener("click",function(){
   if(FOOD) show("go", s.name, "Put back", "\u21BA", "can eat again", true);
   else show(tone(back), s.name, "Put back", back+"/"+ALLOW, "left", true);
   lastCode="";
+  /* The drink has been taken back, so the next scan of that card is the
+     correction, not a repeat - it should pour without being questioned. */
+  delete servedAt[s.code];
 });
 $("#again").addEventListener("click",function(){ hideResult(); startCam(); });
 
